@@ -8,7 +8,7 @@ How a program talks to Match Engine Server, protocol version 1. Every example he
 - `>` is what the client sends and `<` what the server sends. Neither sign is part of the message. Words in brackets are not sent at all.
 - The first message is `hello`. The server answers nothing else before it.
 - Every other message is a request with `do`. It gets exactly one answer. Answers come in the order of the requests, so a client may send many without waiting.
-- A request may have an `id`, a string of up to 64 bytes or a whole number. The answer has the same `id`.
+- A request may have an `id`, a string of up to 64 bytes or a whole number. The answer has the same `id`. A message that cannot be read, for example because it is not JSON or a field appears twice, is answered without it.
 - An answer has `"ok": true` and fields, or `"ok": false` and an `error` with a `code` for programs and a `text` for people. Codes stay the same; texts may change.
 - After `subscribe`, events come between the answers. An event has `event`; an answer has `ok`.
 - The order of the fields in a message means nothing. A field the server does not know is refused. A client should ignore fields it does not know, because later versions may add some.
@@ -212,7 +212,7 @@ Anything but `accept` ends the match, also after everyone accepted and until it 
 
 When everyone has accepted, the match is `ready` and must be started before `start_before_ms`. Otherwise it ends, nobody is penalized and everyone goes back to the queue.
 
-**A match that ends before `start` gives its place back by itself**, whatever the reason. `match_ended` then has `"clear_needed": false`, and `place_cleared` follows. Nobody needs to send `clear`, but it does no harm. A match that was started always needs a `clear`, also when it was cancelled; see [below](#during-and-after-a-match).
+**A match that ends before `start` gives its place back by itself**, whatever the reason. `match_ended` then has `"clear_needed": false`, and `place_cleared` follows. Nobody needs to send `clear`, but it does no harm. So bring the players to the place only when `start` was answered with ok; before that, the next match may get the same place. A match that was started always needs a `clear`, also when it was cancelled; see [below](#during-and-after-a-match).
 
 ```session
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}

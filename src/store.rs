@@ -727,11 +727,21 @@ fn move_away(
 ) -> io::Result<String> {
     let mut number = 1;
     let mut name = format!("removed-from-{from}.{number}");
-    while names.contains(&name) {
+    // An earlier start may have kept the same bytes and then failed to shorten
+    // the file. One copy of them is enough.
+    let is_kept = loop {
+        if !names.contains(&name) {
+            break false;
+        }
+        if disk.read(&name).is_ok_and(|kept| kept == bytes) {
+            break true;
+        }
         number += 1;
         name = format!("removed-from-{from}.{number}");
+    };
+    if !is_kept {
+        disk.append(&name, bytes)?;
     }
-    disk.append(&name, bytes)?;
     disk.sync(&name)?;
     disk.sync_folder()?;
     Ok(name)

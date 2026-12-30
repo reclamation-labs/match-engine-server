@@ -481,6 +481,15 @@ fn m3_an_unfinished_last_record_is_moved_away_and_reported() {
     assert_ne!(next.kept_in, ignored.kept_in);
     assert_eq!(copy.file(&next.kept_in), b"half");
     assert_eq!(copy.file(&ignored.kept_in), [0; 500]);
+    // The same bytes again, as after a start that could not shorten the
+    // journal, do not get one more file each time.
+    let files = copy.files().len();
+    for _ in 0..3 {
+        copy.change_file("journal-000000000000.jsonl", |f| f.extend(b"half"));
+        let (_, report) = open(&copy, 1000).unwrap();
+        assert_eq!(report.ignored.unwrap().kept_in, next.kept_in);
+    }
+    assert_eq!(copy.files().len(), files);
 }
 
 /// Change every byte of every file. Either the start is refused and nothing is

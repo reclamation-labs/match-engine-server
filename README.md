@@ -72,7 +72,7 @@ You can send the messages yourself, for example with `nc 127.0.0.1 7411`. Have t
 1. Say `hello`, then `subscribe`.
 2. Send `join` when a player wants to play.
 3. On `match_formed`, ask the players and send each `answer`.
-4. On `match_ready`, bring them to the `place` and send `start`.
+4. On `match_ready`, send `start`. When the answer is ok, bring them to the `place`, and not before: until then the match can still end and the place go to another one.
 5. Send `result` when the game is over, again and again until there is an answer. Or `cancel` if it cannot be finished.
 6. Send `clear` when the place is empty. Every match that was started needs this, however it ended. A match that ended before its start, for example because somebody declined, has given its place back already; `clear_needed` in `match_ended` says which it is.
 7. Send `ping` about once a minute. A client that says nothing for five minutes is disconnected.
