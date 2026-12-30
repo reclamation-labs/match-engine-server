@@ -26,7 +26,10 @@ JsonNode Read()
     while (true)
     {
         var line = reader.ReadLine() ?? throw new IOException("the server hung up");
-        var message = JsonNode.Parse(line)!;
+        JsonNode message;
+        try { message = JsonNode.Parse(line)!; }
+        // The connection can end in the middle of a line, which is then no message.
+        catch (System.Text.Json.JsonException) { throw new IOException("the server hung up"); }
         if (message["id"] == null) return message; // Not the answer to a ping below.
     }
 }

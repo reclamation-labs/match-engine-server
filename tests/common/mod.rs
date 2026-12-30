@@ -257,11 +257,12 @@ impl Client {
         self.reader.get_ref().set_read_timeout(patience)
     }
 
-    /// The next line, or `None` when the server hung up.
+    /// The next line, or `None` when the server hung up. It may hang up in the
+    /// middle of a line, which is then not a message.
     pub fn read_text(&mut self) -> Option<String> {
         let mut line = String::new();
         match self.reader.read_line(&mut line) {
-            Ok(0) => None,
+            Ok(_) if !line.ends_with('\n') => None,
             Ok(_) => Some(line.trim_end().to_string()),
             Err(e)
                 if matches!(

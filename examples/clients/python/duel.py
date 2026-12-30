@@ -31,7 +31,8 @@ def stay():
 
 
 def read():
-    while line := lines.readline():
+    # The connection can end in the middle of a line, which is then no message.
+    while (line := lines.readline()).endswith("\n"):
         message = json.loads(line)
         if message.get("id") != "stay":
             return message

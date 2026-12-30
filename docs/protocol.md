@@ -563,4 +563,6 @@ A client over the limit of connections gets one line and is disconnected:
 - When nothing came from the client for five minutes, unless the settings say otherwise. `ping` keeps the connection.
 - When a client does not read. Each connection has an outbox of limited size, 1 MiB unless the settings say otherwise. When it is full, or when nothing could be sent for 10 seconds, the client is disconnected without a message.
 
+The connection can end in the middle of a line. A last line without its line feed is not a message: ignore it, and treat the connection as lost.
+
 A lost connection never changes anything about players or matches. A client that closes only its sending side still gets the answers to what it has sent.

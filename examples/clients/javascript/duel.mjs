@@ -47,7 +47,13 @@ async function onEvent(event) {
 }
 
 function onLine(line) {
-  const message = JSON.parse(line);
+  let message;
+  try {
+    message = JSON.parse(line);
+  } catch {
+    // The connection can end in the middle of a line, which is then no message.
+    return fail(new Error("the server hung up"));
+  }
   if ("event" in message) return onEvent(message).catch(fail);
   // Answers come in the order of the requests.
   const { resolve, reject } = waiting.shift();
