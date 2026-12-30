@@ -47,6 +47,6 @@ cargo test --locked --test example_clients -- --ignored
 
 - Behavior with a real zone, a real network or real players.
 - A real power cut. The invented disk is a model of one.
-- Linux: the code is checked by the compiler and Clippy for it, and the workflow in this repository runs the tests there, but they have not run yet.
+- The C# client on Linux, and systems other than Windows and Ubuntu Linux.
 - Ctrl+C on Windows. The test sends Ctrl+Break, which takes the same way.
 - Speed on other computers. See [measurements.md](measurements.md).

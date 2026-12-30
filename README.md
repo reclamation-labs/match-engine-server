@@ -126,7 +126,7 @@ A file that was cut exactly between two records looks whole. Nothing can notice 
 - Ratings of players who never come back stay forever. 100,000 of them need a few megabytes.
 - The ratings are simple baselines, not calibrated for any game.
 - No game server integration is included, and compatibility with any server is not claimed.
-- The tests have run on Windows. The code is also written and checked for Linux, but the tests have not run there yet.
+- The tests run on Windows and on Ubuntu Linux. Other systems are not tested.
 - Rust 1.100.0 is the only version that is tested.
 
 ## Documentation
