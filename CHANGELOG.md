@@ -13,4 +13,4 @@ First developer preview.
 - Settings in one JSON file, checked strictly, with `--check`.
 - Example clients in Python, JavaScript and C#.
 
-Known limits: no encryption, no accounts for clients, the queue and running matches are lost when the server stops, tested with invented players only, and the tests have run on Windows only so far.
+Known limits: no encryption, no accounts for clients, the queue and running matches are lost when the server stops, and tested with invented players only, on Windows and Ubuntu Linux.
