@@ -1,0 +1,39 @@
+{
+  "address": "127.0.0.1:7411",
+  "token": { "env": "MATCH_ENGINE_TOKEN" },
+  "data_folder": "match-engine-data",
+  "formats": [
+    { "name": "duel", "sides": 2, "players": 1, "rating": "elo" },
+    {
+      "name": "4v4",
+      "sides": 2,
+      "players": 4,
+      "rating": "elo",
+      "ready_ms": 20000,
+      "balance_limit": { "start": 100, "points_per_sec": 5, "ceiling": 400 }
+    },
+    {
+      "name": "hockey",
+      "sides": 2,
+      "players": { "min": 4, "max": 6 },
+      "rating": { "fixed_step": 16 },
+      "patience_ms": 180000,
+      "after_match": "requeue"
+    }
+  ],
+  "places": [
+    { "server": "zone", "arena": "match1", "slot": "1" },
+    { "server": "zone", "arena": "match2", "slot": "1" }
+  ],
+  "penalties": {
+    "declined": 1,
+    "no_answer": 2,
+    "left_early": 3,
+    "ladder": [
+      { "from_points": 2, "wait_ms": 60000 },
+      { "from_points": 5, "wait_ms": 600000 }
+    ],
+    "clean_match_credit": 1,
+    "recovery": { "points": 1, "every_ms": 3600000 }
+  }
+}
