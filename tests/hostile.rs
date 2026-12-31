@@ -120,8 +120,15 @@ fn damage(random: &mut Random, line: &mut Vec<u8>) {
 
 /// The state must make sense whatever was sent.
 fn check(client: &mut Client) {
-    let queue = client.ok(json!({ "do": "queue" }));
-    let live = client.ok(json!({ "do": "matches" }));
+    // A match may form between the two questions. Only answers from the same
+    // moment, with the same event number, can be compared.
+    let (queue, live) = (0..1000)
+        .map(|_| {
+            let queue = client.ok(json!({ "do": "queue" }));
+            (queue, client.ok(json!({ "do": "matches" })))
+        })
+        .find(|(queue, live)| queue["next_event"] == live["next_event"])
+        .expect("the server never came to rest");
     let mut everybody: Vec<String> = Vec::new();
     for group in queue["groups"].as_array().unwrap() {
         for player in group["players"].as_array().unwrap() {
