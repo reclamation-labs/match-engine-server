@@ -3,11 +3,11 @@
 
 use match_engine::conduct::ReadyAnswer;
 use match_engine::engine::{EngineError, MatchRef};
-use match_engine::format::MAX_SIDES;
+use match_engine::format::{MAX_SIDE_PLAYERS, MAX_SIDES};
 use match_engine::formation::{FormationError, MAX_FORMATS, MAX_GROUP_PLAYERS};
 use serde_json::{Map, Value, json};
 
-use crate::fields::{Fields, Problem, number, rating, read_json, short_list, text};
+use crate::fields::{Fields, Problem, decimal, number, rating, read_json, short_list, text};
 use crate::view;
 
 /// The version of the messages. A client names it in `hello`.
@@ -61,6 +61,7 @@ codes! {
     InMatch => "in_match",
     InvalidId => "invalid_id",
     NoFormat => "no_format",
+    NoMmr => "no_mmr",
     NoPlayers => "no_players",
     NotQueued => "not_queued",
     QueueFull => "queue_full",
@@ -206,6 +207,7 @@ pub enum Request {
     Result {
         reference: MatchRef,
         ranks: Vec<u32>,
+        details: Details,
     },
     Cancel {
         reference: MatchRef,
@@ -227,6 +229,16 @@ pub enum Request {
         format: String,
         count: usize,
     },
+    /// Who would win, for sides of player names.
+    Chance {
+        format: String,
+        sides: Vec<Vec<String>>,
+    },
+    /// Two even teams out of these.
+    Teams {
+        format: String,
+        players: Vec<String>,
+    },
     /// With the number to begin with and the run it belongs to.
     Subscribe {
         from: Option<(String, u64)>,
@@ -234,6 +246,23 @@ pub enum Request {
     /// A line that could not be read as a request. It waits in line like the
     /// others, so that answers keep the order of the requests.
     Refused(Refusal),
+}
+
+/// What a result can say besides the ranks. Only formats with an MMR use it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Details {
+    pub margin: Option<f64>,
+    pub stake: Option<f64>,
+    pub pilots: Vec<PilotDetails>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PilotDetails {
+    pub player: String,
+    /// The side, from 1, of somebody who came in for another player.
+    pub side: Option<usize>,
+    pub share: f64,
+    pub performance: Option<f64>,
 }
 
 /// The first message of a client.
@@ -330,6 +359,7 @@ fn read_fields(mut fields: Fields) -> Result<Request, Refusal> {
         "result" => Request::Result {
             reference: reference(&mut fields)?,
             ranks: ranks(&mut fields)?,
+            details: details(&mut fields)?,
         },
         "cancel" => Request::Cancel {
             reference: reference(&mut fields)?,
@@ -350,6 +380,18 @@ fn read_fields(mut fields: Fields) -> Result<Request, Refusal> {
         "top" => Request::Top {
             format: fields.text("format")?,
             count: fields.number_or("count", 10, 1, MAX_TOP)? as usize,
+        },
+        "chance" => Request::Chance {
+            format: fields.text("format")?,
+            sides: short_list(fields.required("sides")?, "sides", MAX_SIDES)?
+                .into_iter()
+                .enumerate()
+                .map(|(at, side)| names(side, &format!("sides[{at}]"), MAX_SIDE_PLAYERS))
+                .collect::<Result<_, _>>()?,
+        },
+        "teams" => Request::Teams {
+            format: fields.text("format")?,
+            players: names(fields.required("players")?, "players", 2 * MAX_SIDE_PLAYERS)?,
         },
         "subscribe" => subscribe(&mut fields)?,
         "hello" => {
@@ -445,6 +487,55 @@ fn ranks(fields: &mut Fields) -> Result<Vec<u32>, Problem> {
             number(value, &format!("ranks[{at}]"), 0, u64::from(u32::MAX)).map(|n| n as u32)
         })
         .collect()
+}
+
+fn names(value: Value, name: &str, max: usize) -> Result<Vec<String>, Problem> {
+    short_list(value, name, max)?
+        .into_iter()
+        .enumerate()
+        .map(|(at, item)| text(item, &format!("{name}[{at}]")))
+        .collect()
+}
+
+fn details(fields: &mut Fields) -> Result<Details, Problem> {
+    let mut part = |field: &str| {
+        let value = fields.optional(field);
+        value.map(|v| decimal(&v, field, 0.0, 1.0)).transpose()
+    };
+    let (margin, stake) = (part("margin")?, part("stake")?);
+    let mut pilots = Vec::new();
+    let given = fields
+        .optional("pilots")
+        .unwrap_or(Value::Array(Vec::new()));
+    let most = 2 * MAX_SIDES * MAX_SIDE_PLAYERS;
+    for (at, item) in short_list(given, "pilots", most)?.into_iter().enumerate() {
+        let mut pilot = Fields::new(item, &format!("pilots[{at}]"))?;
+        let side = match pilot.optional("side") {
+            None => None,
+            Some(v) => Some(number(&v, &pilot.name("side"), 1, MAX_SIDES as u64)? as usize),
+        };
+        let share = match pilot.optional("share") {
+            None => 1.0,
+            Some(value) => decimal(&value, &pilot.name("share"), f64::MIN_POSITIVE, 1.0)
+                .map_err(|_| Problem::new(pilot.name("share"), "must be above 0 and up to 1"))?,
+        };
+        let performance = match pilot.optional("performance") {
+            None => None,
+            Some(value) => Some(decimal(&value, &pilot.name("performance"), 0.0, 1e9)?),
+        };
+        pilots.push(PilotDetails {
+            player: pilot.text("player")?,
+            side,
+            share,
+            performance,
+        });
+        pilot.end()?;
+    }
+    Ok(Details {
+        margin,
+        stake,
+        pilots,
+    })
 }
 
 fn subscribe(fields: &mut Fields) -> Result<Request, Problem> {

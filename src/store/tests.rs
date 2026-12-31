@@ -282,6 +282,7 @@ fn settled(run: &str, number: u64, before: i32) -> Settled {
         player: player.to_string(),
         before,
         after,
+        skill: None,
     };
     Settled {
         reference: MatchRef {
@@ -295,6 +296,7 @@ fn settled(run: &str, number: u64, before: i32) -> Settled {
             vec![change("a \"quoted\" \u{2028} name", before, before + 1)],
             vec![change("b", -before, -before - 1)],
         ],
+        at_s: 1_798_750_000,
     }
 }
 
@@ -556,9 +558,9 @@ fn m3_missing_and_foreign_files_stop_the_start() {
     // Files of a later version.
     let copy = disk.copy();
     copy.change_file(&files[3], |f| {
-        *f = line(&json!({ "snapshot": 2, "after": 8 })).into_bytes();
+        *f = line(&json!({ "snapshot": 3, "after": 8 })).into_bytes();
     });
-    assert!(refused(&copy).contains("version 2"));
+    assert!(refused(&copy).contains("version 3"));
 }
 
 /// Every file knows its folder, so a file of another one is noticed even if
@@ -710,4 +712,61 @@ fn p4_the_top_of_a_list_is_sorted_and_ties_are_stable() {
 #[test]
 fn m1_the_checksum_is_the_usual_crc_32() {
     assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+}
+
+/// Skills go through the journal and the snapshot to the last digit, and
+/// folders of version 0.1 are read as before.
+#[test]
+fn m1_skills_survive_and_old_folders_are_read() {
+    let skill = |rating: f64| Skill {
+        rating,
+        uncertainty: 1.0 / 3.0 + 80.0,
+        matches: 7,
+    };
+    let disk = MemoryDisk::new(1);
+    for compact_after in [1000, 1] {
+        let (mut store, _) = open(&disk, compact_after).unwrap();
+        let run = store.begin_run().unwrap();
+        for number in 1..=3 {
+            let mut one = settled(&run, number, 1500);
+            for change in one.ratings.iter_mut().flatten() {
+                let after = skill(1500.0 + number as f64 / 7.0);
+                change.skill = Some((skill(1500.0), after));
+            }
+            store.settle(one).unwrap();
+            store.compact_if_due().unwrap();
+        }
+        let (store, report) = open(&disk, compact_after).unwrap();
+        assert_eq!(report.players, 2);
+        let held = store.held("duel", "b").unwrap();
+        assert_eq!(held.skill, skill(1500.0 + 3.0 / 7.0));
+        assert_eq!(held.at_s, 1_798_750_000);
+        assert_eq!(store.rating("duel", "b"), None);
+        assert_eq!(store.board("duel", 7, 1)[0].0, "a \"quoted\" \u{2028} name");
+        assert!(store.board("duel", 8, 9).is_empty());
+    }
+    // Version 0.1 wants whole numbers here and version 1 there. It would lose
+    // the uncertainty without a word, so it must find neither.
+    let mut one = settled("r1-00", 1, 1500);
+    one.ratings[0][0].skill = Some((skill(1500.0), skill(1516.0)));
+    let written = one.to_json();
+    assert!(written["ratings"][0][0][1].is_array());
+    assert!(written["ratings"][1][0][1].is_i64());
+    let mut state = State::default();
+    assert_eq!(state.to_snapshot("x")["snapshot"], 1);
+    state.remember(Arc::new(one));
+    let held = Held {
+        skill: skill(1516.0),
+        at_s: 0,
+    };
+    let list = state.skills.entry("duel".to_string()).or_default();
+    list.insert("a".to_string(), held);
+    assert_eq!(state.to_snapshot("x")["snapshot"], 2);
+    let old = json!({
+        "run": "r1-00", "match": 1, "format": "duel", "ranks": [1, 2], "list": "duel",
+        "ratings": [[["a", 1500, 1516]], [["b", 1500, 1484]]],
+    });
+    let read = Settled::from_json(old).unwrap();
+    assert_eq!((read.ratings[0][0].after, read.at_s), (1516, 0));
+    assert_eq!(read.ratings[0][0].skill, None);
 }

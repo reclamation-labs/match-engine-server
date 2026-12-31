@@ -37,6 +37,8 @@ A small program that runs beside a game zone, so that a server, bot or website w
 - **P4** Ask for a player's rating and for the top of a format's list. A player who joins without a rating gets the stored one, or the format's starting rating.
 - **P5** Ratings are kept per format, or shared by formats that name the same rating list.
 - **P6** All clients with the token are trusted equally. The server holds the engine's result keys itself, so that a zone can report a result after it reconnected.
+- **P7** A format can have an MMR of the library: a rating with its uncertainty, placement matches and a board by what players have proven. A result can say how clear it was, how much it counts, who came in and what each player did. Wrong details are refused and change nothing.
+- **P8** Ask for each side's chance to win, and for the two most even teams out of a list of players.
 
 ## 4. Events
 

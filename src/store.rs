@@ -34,12 +34,16 @@ use std::sync::Arc;
 
 use match_engine::engine::MatchRef;
 use match_engine::ratings::Ranking;
+use match_engine::skill::Skill;
 use serde_json::{Value, json};
 
 use crate::disk::Disk;
 
 const JOURNAL_VERSION: u64 = 1;
 const SNAPSHOT_VERSION: u64 = 1;
+/// A snapshot with skills. Version 0.1 of the server would read it and lose
+/// them, so it must not know this number.
+const SNAPSHOT_WITH_SKILLS: u64 = 2;
 
 /// Why the store cannot be opened or go on.
 #[derive(Debug)]
@@ -69,15 +73,25 @@ impl std::fmt::Display for StoreError {
 impl std::error::Error for StoreError {}
 
 /// The rating of one player before and after a match.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Change {
     pub player: String,
     pub before: i32,
     pub after: i32,
+    /// With an MMR, the whole skill before and after.
+    pub skill: Option<(Skill, Skill)>,
+}
+
+/// What is stored of a player in a list with an MMR.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Held {
+    pub skill: Skill,
+    /// The last match, in seconds of Unix time.
+    pub at_s: u64,
 }
 
 /// One settled match.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Settled {
     pub reference: MatchRef,
     pub format: String,
@@ -86,10 +100,12 @@ pub struct Settled {
     pub list: Option<String>,
     /// For each side, its players.
     pub ratings: Vec<Vec<Change>>,
+    /// When it was counted, in seconds of Unix time.
+    pub at_s: u64,
 }
 
 /// What is known about a match of which the engine knows nothing.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Remembered {
     Counted(Arc<Settled>),
     /// The folder has no result of it.
@@ -118,13 +134,15 @@ pub struct Ignored {
 }
 
 /// The sum of all records.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 struct State {
     /// Number of the last record.
     last: u64,
     /// Number of runs so far.
     runs: u64,
     ratings: BTreeMap<String, BTreeMap<String, i32>>,
+    /// The same for lists with an MMR.
+    skills: BTreeMap<String, BTreeMap<String, Held>>,
     results: BTreeMap<MatchRef, Arc<Settled>>,
     /// The same matches, oldest first.
     order: VecDeque<MatchRef>,
@@ -253,7 +271,18 @@ impl Store {
         };
         store.state.forget(remember);
         store.finish_opening(&names, &report, keep)?;
-        report.players = store.state.ratings.values().map(BTreeMap::len).sum();
+        report.players = store
+            .state
+            .ratings
+            .values()
+            .map(BTreeMap::len)
+            .sum::<usize>()
+            + store
+                .state
+                .skills
+                .values()
+                .map(BTreeMap::len)
+                .sum::<usize>();
         report.results = store.state.order.len();
         Ok((store, report))
     }
@@ -422,6 +451,28 @@ impl Store {
         all
     }
 
+    /// The stored skill of a player in a list with an MMR.
+    pub fn held(&self, list: &str, player: &str) -> Option<Held> {
+        self.state.skills.get(list)?.get(player).copied()
+    }
+
+    /// The board of a list with an MMR: everybody with enough matches, by what
+    /// they have proven, equal ones by player id.
+    pub fn board(&self, list: &str, matches: u32, count: usize) -> Vec<(&str, Held)> {
+        let mut all: Vec<(&str, Held)> = self
+            .state
+            .skills
+            .get(list)
+            .into_iter()
+            .flatten()
+            .filter(|(_, held)| held.skill.matches >= matches)
+            .map(|(player, held)| (player.as_str(), *held))
+            .collect();
+        all.sort_by_key(|(player, held)| (std::cmp::Reverse(held.skill.proven()), *player));
+        all.truncate(count);
+        all
+    }
+
     /// Whether a match has been counted.
     pub fn remembered(&self, reference: &MatchRef) -> Remembered {
         if let Some(settled) = self.state.results.get(reference) {
@@ -437,9 +488,16 @@ impl Store {
 impl State {
     fn add(&mut self, settled: Arc<Settled>) {
         if let Some(list) = &settled.list {
-            let ratings = self.ratings.entry(list.clone()).or_default();
             for change in settled.ratings.iter().flatten() {
-                ratings.insert(change.player.clone(), change.after);
+                let player = change.player.clone();
+                if let Some((_, skill)) = change.skill {
+                    let at_s = settled.at_s;
+                    let skills = self.skills.entry(list.clone()).or_default();
+                    skills.insert(player, Held { skill, at_s });
+                } else {
+                    let ratings = self.ratings.entry(list.clone()).or_default();
+                    ratings.insert(player, change.after);
+                }
             }
         }
         self.remember(settled);
@@ -475,7 +533,7 @@ impl State {
             let here = |reason: String| format!("line {lines}: {reason}");
             let value = check_line(&bytes[at..at + length]).map_err(here)?;
             if lines == 1 {
-                check_header(&value, "journal", JOURNAL_VERSION, after, folder).map_err(here)?;
+                check_header(&value, "journal", &[JOURNAL_VERSION], after, folder).map_err(here)?;
             } else {
                 self.add_record(value).map_err(here)?;
             }
@@ -521,13 +579,30 @@ impl State {
             .iter()
             .filter_map(|reference| Some(self.results.get(reference)?.to_json()))
             .collect();
+        let skills: BTreeMap<&String, BTreeMap<&String, Value>> = self
+            .skills
+            .iter()
+            .map(|(list, players)| {
+                let one = |(player, held): (_, &Held)| {
+                    let [rating, uncertainty, matches] = numbers(&held.skill);
+                    (player, json!([rating, uncertainty, matches, held.at_s]))
+                };
+                (list, players.iter().map(one).collect())
+            })
+            .collect();
+        let version = if skills.is_empty() {
+            SNAPSHOT_VERSION
+        } else {
+            SNAPSHOT_WITH_SKILLS
+        };
         json!({
-            "snapshot": SNAPSHOT_VERSION,
+            "snapshot": version,
             "after": self.last,
             "folder": folder,
             "runs": self.runs,
             "forgotten_run": self.forgotten_run,
             "ratings": self.ratings,
+            "skills": skills,
             "results": results,
         })
     }
@@ -541,7 +616,8 @@ impl State {
             .strip_suffix(b"\n")
             .ok_or("it does not end in a line feed")?;
         let value = check_line(line)?;
-        check_header(&value, "snapshot", SNAPSHOT_VERSION, after, folder)?;
+        let versions = &[SNAPSHOT_VERSION, SNAPSHOT_WITH_SKILLS];
+        check_header(&value, "snapshot", versions, after, folder)?;
         Self::from_value(value, after).ok_or_else(|| "it has fields of the wrong kind".to_string())
     }
 
@@ -560,6 +636,19 @@ impl State {
                 .collect();
             state.ratings.insert(list.clone(), ratings?);
         }
+        // Version 0.1 did not have them.
+        for (list, players) in value["skills"].as_object().into_iter().flatten() {
+            let skills: Option<BTreeMap<String, Held>> = players
+                .as_object()?
+                .iter()
+                .map(|(player, held)| {
+                    let skill = skill(held.as_array()?.get(..3)?)?;
+                    let at_s = held.get(3)?.as_u64()?;
+                    Some((player.clone(), Held { skill, at_s }))
+                })
+                .collect();
+            state.skills.insert(list.clone(), skills?);
+        }
         for result in value["results"].as_array_mut()? {
             let settled = Settled::from_json(result.take())?;
             if state.results.contains_key(&settled.reference) {
@@ -573,14 +662,18 @@ impl State {
 
 impl Settled {
     fn to_json(&self) -> Value {
+        let one = |c: &Change| {
+            // Lists in the place of numbers, so that version 0.1 refuses a
+            // skill instead of reading half of it.
+            match &c.skill {
+                Some((before, after)) => json!([c.player, numbers(before), numbers(after)]),
+                None => json!([c.player, c.before, c.after]),
+            }
+        };
         let ratings: Vec<Vec<Value>> = self
             .ratings
             .iter()
-            .map(|side| {
-                side.iter()
-                    .map(|c| json!([c.player, c.before, c.after]))
-                    .collect()
-            })
+            .map(|side| side.iter().map(one).collect())
             .collect();
         let mut value = json!({
             "run": self.reference.instance,
@@ -588,6 +681,7 @@ impl Settled {
             "format": self.format,
             "ranks": self.ranking.places(),
             "ratings": ratings,
+            "at": self.at_s,
         });
         if let Some(list) = &self.list {
             value["list"] = json!(list);
@@ -597,10 +691,24 @@ impl Settled {
 
     fn from_json(value: Value) -> Option<Self> {
         let change = |change: &Value| {
+            let [player, before, after] = change.as_array()?.as_slice() else {
+                return None;
+            };
+            let player = player.as_str()?.to_string();
+            if let (Some(before), Some(after)) = (before.as_array(), after.as_array()) {
+                let (before, after) = (skill(before)?, skill(after)?);
+                return Some(Change {
+                    player,
+                    before: before.matchmaking(),
+                    after: after.matchmaking(),
+                    skill: Some((before, after)),
+                });
+            }
             Some(Change {
-                player: change.get(0)?.as_str()?.to_string(),
-                before: small(change.get(1)?)?,
-                after: small(change.get(2)?)?,
+                player,
+                before: small(before)?,
+                after: small(after)?,
+                skill: None,
             })
         };
         let ratings: Option<Vec<Vec<Change>>> = value["ratings"]
@@ -620,8 +728,26 @@ impl Settled {
                 Some(list) => Some(list.as_str()?.to_string()),
             },
             ratings: ratings?,
+            // Version 0.1 did not save it here, and did not need it.
+            at_s: value.get("at").and_then(Value::as_u64).unwrap_or(0),
         })
     }
+}
+
+fn numbers(skill: &Skill) -> [Value; 3] {
+    [
+        json!(skill.rating),
+        json!(skill.uncertainty),
+        json!(skill.matches),
+    ]
+}
+
+fn skill(numbers: &[Value]) -> Option<Skill> {
+    Some(Skill {
+        rating: numbers.first()?.as_f64()?,
+        uncertainty: numbers.get(1)?.as_f64()?,
+        matches: u32::try_from(numbers.get(2)?.as_u64()?).ok()?,
+    })
 }
 
 fn small(value: &Value) -> Option<i32> {
@@ -662,15 +788,15 @@ fn check_line(line: &[u8]) -> Result<Value, String> {
 fn check_header(
     value: &Value,
     kind: &str,
-    version: u64,
+    versions: &[u64],
     after: u64,
     folder: &mut Option<String>,
 ) -> Result<(), String> {
     match value[kind].as_u64() {
-        Some(found) if found == version => {}
+        Some(found) if versions.contains(&found) => {}
         Some(found) => {
             return Err(format!(
-                "it has version {found}, and this program reads version {version}"
+                "it has version {found}, and this program reads version {versions:?}"
             ));
         }
         None => return Err(format!("it does not begin like a {kind}")),
@@ -766,8 +892,9 @@ fn damaged(file: &str, reason: impl Into<String>) -> StoreError {
     }
 }
 
-/// The time of day, only for people who read the journal.
-fn unix_seconds() -> u64 {
+/// The time of day, for people who read the journal and for the doubt that
+/// comes back while a player is away.
+pub fn unix_seconds() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |time| time.as_secs())

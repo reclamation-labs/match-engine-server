@@ -297,3 +297,72 @@ fn s2_the_document_has_every_limit_with_its_default() {
         );
     }
 }
+
+#[test]
+fn p7_the_example_with_an_mmr_and_every_mode_are_read() {
+    let example = include_str!("../examples/settings-mmr.json");
+    let settings = Settings::parse(example, Path::new("folder")).unwrap();
+    let placed = |name: &str| {
+        settings
+            .format(name)
+            .unwrap()
+            .mmr
+            .map(|m| m.placement_matches)
+    };
+    assert_eq!(placed("eg-baseduel-4v4"), Some(10));
+    assert_eq!(placed("my-3v3"), Some(10));
+    assert_eq!(placed("plain"), None);
+    assert!(settings.formats.iter().all(|f| f.is_rated()));
+    for mode in match_engine::subspace::modes() {
+        let mut one: serde_json::Value = serde_json::from_str(example).unwrap();
+        one["formats"] = serde_json::json!([{ "mode": mode.key }]);
+        let settings = Settings::parse(&one.to_string(), Path::new("folder")).unwrap();
+        assert_eq!(settings.formats[0].name(), mode.key);
+        assert_eq!(
+            settings.formats[0].settings.format(),
+            &mode.format().unwrap()
+        );
+    }
+}
+
+#[test]
+fn p7_a_wrong_mmr_is_refused_with_its_name() {
+    let example = include_str!("../examples/settings-mmr.json");
+    for (format, name) in [
+        (r#"{"mode":"eg-baseduel-3v7"}"#, "formats[0].mode"),
+        (r#"{"mode":"svs-1v1","players":2}"#, "formats[0].players"),
+        (
+            r#"{"mode":"svs-1v1","rating":{"mmr":"trueskill"}}"#,
+            "formats[0].rating.mmr",
+        ),
+        (
+            r#"{"mode":"svs-1v1","rating":{"mmr":"elo","margin":-1}}"#,
+            "formats[0].rating.margin",
+        ),
+        (
+            r#"{"mode":"svs-1v1","rating":{"mmr":"elo","teammates":3}}"#,
+            "formats[0].rating.teammates",
+        ),
+        (
+            r#"{"mode":"svs-1v1","rating":{"mmr":"elo","teammates":{"weight":99}}}"#,
+            "formats[0].rating.teammates.weight",
+        ),
+        (
+            r#"{"mode":"svs-1v1","rating":{"mmr":"elo","sigma":3}}"#,
+            "formats[0].rating.sigma",
+        ),
+        (
+            r#"{"mode":"svs-1v1","starting_rating":2000000}"#,
+            "formats[0].rating",
+        ),
+        (
+            r#"{"mode":"svs-1v1","rating_list":"x"},{"name":"y","sides":2,"players":1,"rating":"elo","rating_list":"x"}"#,
+            "formats[1].rating",
+        ),
+    ] {
+        let mut one: serde_json::Value = serde_json::from_str(example).unwrap();
+        one["formats"] = serde_json::from_str(&format!("[{format}]")).unwrap();
+        let problem = Settings::parse(&one.to_string(), Path::new("folder")).unwrap_err();
+        assert_eq!(problem.name, name, "{problem}");
+    }
+}

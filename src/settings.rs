@@ -8,21 +8,33 @@ use match_engine::conduct::{ConductPolicy, PenaltyStep, Recovery, Weights};
 use match_engine::engine::{AfterMatch, FormatSettings, Place, RatingPolicy};
 use match_engine::format::{Format, RelaxingLimit, SideSize};
 use match_engine::formation::{KeepPolicy, LookAhead, MAX_FORMATS, SearchLimit};
+use match_engine::skill::{Elo, Glicko, Mmr, OpenSkill, System, Teammates};
+use match_engine::subspace;
 use serde_json::Value;
 
-use crate::fields::{Fields, Problem, flag, id, list, number, rating, read_json};
+use crate::fields::{Fields, Problem, decimal, flag, id, list, number, rating, read_json};
 use crate::token::TokenSource;
 
 /// Most places in the settings.
 pub const MAX_PLACES: usize = 1024;
 
 /// One format, with what the server adds to it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct FormatEntry {
     pub settings: FormatSettings,
     /// The list in which ratings of this format are kept.
     pub rating_list: String,
     pub starting_rating: i32,
+    /// Rules of an MMR. The engine then takes the format as unrated.
+    pub mmr: Option<MmrEntry>,
+}
+
+/// An MMR, and what the board needs.
+#[derive(Debug, Clone, Copy)]
+pub struct MmrEntry {
+    pub rules: Mmr,
+    /// Matches before a player is on the board.
+    pub placement_matches: u32,
 }
 
 impl FormatEntry {
@@ -31,7 +43,7 @@ impl FormatEntry {
     }
 
     pub fn is_rated(&self) -> bool {
-        self.settings.rating() != RatingPolicy::Unrated
+        self.mmr.is_some() || self.settings.rating() != RatingPolicy::Unrated
     }
 }
 
@@ -69,7 +81,7 @@ impl Default for Limits {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Settings {
     pub address: SocketAddr,
     pub token: TokenSource,
@@ -225,6 +237,16 @@ fn formats(value: Value) -> Result<Vec<FormatEntry>, Problem> {
                 "differs from another format with the same rating_list",
             ));
         }
+        // A list holds either plain ratings or skills with their uncertainty.
+        if formats
+            .iter()
+            .any(|f| f.rating_list == entry.rating_list && f.mmr.is_some() != entry.mmr.is_some())
+        {
+            return Err(Problem::new(
+                format!("{path}.rating"),
+                "is an MMR in one format and not in another with the same rating_list",
+            ));
+        }
         formats.push(entry);
     }
     Ok(formats)
@@ -232,8 +254,23 @@ fn formats(value: Value) -> Result<Vec<FormatEntry>, Problem> {
 
 fn format_entry(value: Value, path: &str) -> Result<FormatEntry, Problem> {
     let mut fields = Fields::new(value, path)?;
-    let name = id(fields.required("name")?, &fields.name("name"))?;
-    let sides = sides(&mut fields)?;
+    let mode = match fields.optional("mode") {
+        None => None,
+        Some(value) => {
+            let key = crate::fields::text(value, &fields.name("mode"))?;
+            let known = || Problem::new(fields.name("mode"), "is not a mode of Match Engine");
+            Some(subspace::mode(&key).ok_or_else(known)?)
+        }
+    };
+    let name = match (fields.optional("name"), &mode) {
+        (None, Some(mode)) => mode.key.clone(),
+        (Some(name), _) => id(name, &fields.name("name"))?,
+        (None, None) => return Err(Problem::new(fields.name("name"), "is missing")),
+    };
+    let sides = match &mode {
+        Some(mode) => vec![SideSize::between(mode.least, mode.most); mode.sides],
+        None => sides(&mut fields)?,
+    };
     let difference = fields.number_or("max_size_difference", 0, 0, 32)? as usize;
     let mut format = Format::new(&name, &sides, difference).map_err(|e| Problem::new(path, e))?;
     if let Some(value) = fields.optional("balance_limit") {
@@ -250,9 +287,23 @@ fn format_entry(value: Value, path: &str) -> Result<FormatEntry, Problem> {
             format = format.with_patience_ms(ms);
         }
     }
-    let policy = match fields.optional("rating") {
-        None => RatingPolicy::Unrated,
-        Some(value) => rating_policy(value, &fields.name("rating"))?,
+    let rating_field = fields.name("rating");
+    let (policy, mut mmr) = match fields.optional("rating") {
+        None => (
+            RatingPolicy::Unrated,
+            mode.map(|mode| {
+                let rules = mode.ladder_rules();
+                MmrEntry {
+                    rules: rules.mmr,
+                    placement_matches: rules.placement_matches,
+                }
+            }),
+        ),
+        Some(value) if value.get("mmr").is_some() => (
+            RatingPolicy::Unrated,
+            Some(mmr_entry(value, &rating_field)?),
+        ),
+        Some(value) => (rating_policy(value, &rating_field)?, None),
     };
     let after_match = match fields.optional("after_match") {
         None => AfterMatch::Leave,
@@ -281,10 +332,27 @@ fn format_entry(value: Value, path: &str) -> Result<FormatEntry, Problem> {
         Some(value) => rating(&value, &fields.name("starting_rating"))?,
     };
     fields.end()?;
+    if let Some(mmr) = &mut mmr {
+        let start = f64::from(starting_rating);
+        match &mut mmr.rules.system {
+            System::Elo(s) => s.start_rating = start,
+            System::Glicko(s) => s.start_rating = start,
+            System::OpenSkill(s) => s.start_rating = start,
+            System::Custom { newcomer, .. } => newcomer.rating = start,
+        }
+        let newcomer = [mmr.rules.newcomer()];
+        if mmr.rules.win_chance(&newcomer, &newcomer).is_err() {
+            return Err(Problem::new(
+                rating_field,
+                "has numbers that are out of range",
+            ));
+        }
+    }
     Ok(FormatEntry {
         settings,
         rating_list,
         starting_rating,
+        mmr,
     })
 }
 
@@ -343,7 +411,7 @@ fn rating_policy(value: Value, name: &str) -> Result<RatingPolicy, Problem> {
         _ => {
             return Err(Problem::new(
                 name,
-                "must be \"unrated\", \"elo\" or {\"fixed_step\": POINTS}",
+                "must be \"unrated\", \"elo\", {\"fixed_step\": POINTS} or {\"mmr\": SYSTEM}",
             ));
         }
     }
@@ -351,6 +419,49 @@ fn rating_policy(value: Value, name: &str) -> Result<RatingPolicy, Problem> {
     let step = small(&mut fields, "fixed_step", None)?;
     fields.end()?;
     Ok(RatingPolicy::FixedStep { step })
+}
+
+/// `{"mmr": "openskill"}`, with more fields if somebody wants them.
+fn mmr_entry(value: Value, name: &str) -> Result<MmrEntry, Problem> {
+    let mut fields = Fields::new(value, name)?;
+    let system = match fields.text("mmr")?.as_str() {
+        "elo" => System::Elo(Elo::default()),
+        "glicko" => System::Glicko(Glicko::default()),
+        "openskill" => System::OpenSkill(OpenSkill::default()),
+        _ => {
+            return Err(Problem::new(
+                fields.name("mmr"),
+                "must be \"elo\", \"glicko\" or \"openskill\"",
+            ));
+        }
+    };
+    let mut rules = Mmr::new(system);
+    if let Some(value) = fields.optional("margin") {
+        rules = rules.with_margin(decimal(&value, &fields.name("margin"), 0.0, 10.0)?);
+    }
+    if let Some(value) = fields.optional("teammates") {
+        let mut teammates = Teammates::default();
+        if value.is_object() {
+            let mut own = Fields::new(value, &fields.name("teammates"))?;
+            if let Some(value) = own.optional("weight") {
+                teammates.weight = decimal(&value, &own.name("weight"), 0.0, 10.0)?;
+            }
+            if let Some(value) = own.optional("points_for_double") {
+                let name = own.name("points_for_double");
+                teammates.points_for_double = decimal(&value, &name, 1.0, 10_000.0)?;
+            }
+            own.end()?;
+            rules = rules.with_teammates(teammates);
+        } else if flag(&value, &fields.name("teammates"))? {
+            rules = rules.with_teammates(teammates);
+        }
+    }
+    let placement_matches = fields.number_or("placement_matches", 10, 0, 10_000)? as u32;
+    fields.end()?;
+    Ok(MmrEntry {
+        rules,
+        placement_matches,
+    })
 }
 
 fn places(value: Value) -> Result<Vec<Place>, Problem> {

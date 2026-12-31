@@ -1,0 +1,32 @@
+{
+  "address": "127.0.0.1:7411",
+  "token": { "env": "MATCH_ENGINE_TOKEN" },
+  "data_folder": "match-engine-data",
+  "formats": [
+    { "mode": "svs-1v1" },
+    { "mode": "eg-baseduel-4v4", "ready_ms": 20000 },
+    { "mode": "tw-javelin-5v5", "ready_ms": 20000 },
+    {
+      "name": "my-3v3",
+      "sides": 2,
+      "players": 3,
+      "rating": { "mmr": "openskill", "margin": 0.5, "teammates": true }
+    },
+    { "name": "plain", "sides": 2, "players": 1, "rating": "elo" }
+  ],
+  "places": [
+    { "server": "zone", "arena": "match1", "slot": "1" },
+    { "server": "zone", "arena": "match2", "slot": "1" }
+  ],
+  "penalties": {
+    "declined": 1,
+    "no_answer": 2,
+    "left_early": 3,
+    "ladder": [
+      { "from_points": 2, "wait_ms": 60000 },
+      { "from_points": 5, "wait_ms": 600000 }
+    ],
+    "clean_match_credit": 1,
+    "recovery": { "points": 1, "every_ms": 3600000 }
+  }
+}

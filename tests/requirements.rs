@@ -1,12 +1,13 @@
 //! Every requirement has a test with its number in its name.
 
-const TESTS: [&str; 16] = [
+const TESTS: [&str; 17] = [
     include_str!("command_line.rs"),
     include_str!("connection.rs"),
     include_str!("crash.rs"),
     include_str!("example_clients.rs"),
     include_str!("hostile.rs"),
     include_str!("memory.rs"),
+    include_str!("mmr.rs"),
     include_str!("protocol_document.rs"),
     include_str!("requests.rs"),
     include_str!("settings.rs"),
@@ -26,7 +27,7 @@ fn every_requirement_has_a_test_with_its_number() {
         .filter_map(|line| line.strip_prefix("- **")?.split_once("**"))
         .map(|(number, _)| number.to_lowercase())
         .collect();
-    assert_eq!(numbers.len(), 36, "{numbers:?}");
+    assert_eq!(numbers.len(), 38, "{numbers:?}");
     for number in numbers {
         let first = format!("fn {number}_");
         let later = format!("_{number}_");

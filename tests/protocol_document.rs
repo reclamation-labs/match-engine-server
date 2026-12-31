@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 const DOCUMENT: &str = include_str!("../docs/protocol.md");
 const README: &str = include_str!("../README.md");
 const SETTINGS: &str = include_str!("../examples/settings.json");
+const SETTINGS_MMR: &str = include_str!("../examples/settings-mmr.json");
 
 /// Codes that no example shows, because they need a broken disk, a fault of
 /// the server or 1,024 groups. Other tests cover the first and the last.
@@ -19,6 +20,8 @@ struct Session {
     /// Where it starts in the file.
     line: usize,
     limits: Value,
+    /// With the settings that have an MMR.
+    is_mmr: bool,
     lines: Vec<String>,
 }
 
@@ -27,14 +30,16 @@ fn sessions(file: &'static str, text: &str) -> Vec<Session> {
     let mut inside = false;
     for (at, line) in text.lines().enumerate() {
         if let Some(limits) = line.strip_prefix("```session") {
+            let is_mmr = limits.trim() == "mmr";
             let limits = match limits.trim() {
-                "" => serde_json::json!({}),
+                "" | "mmr" => serde_json::json!({}),
                 limits => serde_json::from_str(limits).unwrap(),
             };
             sessions.push(Session {
                 file,
                 line: at + 1,
                 limits,
+                is_mmr,
                 lines: Vec::new(),
             });
             inside = true;
@@ -60,8 +65,9 @@ struct Stage {
 }
 
 impl Stage {
-    fn new(limits: &Value) -> Self {
-        let mut changes: Value = serde_json::from_str(SETTINGS).unwrap();
+    fn new(limits: &Value, is_mmr: bool) -> Self {
+        let settings = if is_mmr { SETTINGS_MMR } else { SETTINGS };
+        let mut changes: Value = serde_json::from_str(settings).unwrap();
         changes["address"] = "127.0.0.1:0".into();
         changes["data_folder"] = "data".into();
         changes["limits"] = limits.clone();
@@ -150,7 +156,7 @@ fn c1_every_example_in_the_document_is_true() {
     all.extend(sessions("README.md", README));
     assert!(all.last().unwrap().file == "README.md");
     for session in all {
-        let mut stage = Stage::new(&session.limits);
+        let mut stage = Stage::new(&session.limits, session.is_mmr);
         for (at, line) in session.lines.iter().enumerate() {
             let place = format!("{}, line {}", session.file, session.line + at + 1);
             if let Some(request) = line.strip_prefix("> ") {

@@ -1,6 +1,6 @@
 # Settings
 
-One JSON file. [examples/settings.json](../examples/settings.json) is a complete one. Check yours without starting anything:
+One JSON file. [examples/settings.json](../examples/settings.json) is a complete one, and [examples/settings-mmr.json](../examples/settings-mmr.json) has formats with an MMR. Check yours without starting anything:
 
 ```sh
 match-engine-server --config settings.json --check
@@ -33,8 +33,9 @@ A name the server does not know, or a value that cannot work, is refused with it
 
 | Name | If left out | Meaning |
 | --- | --- | --- |
-| `name` | Needed | 1 to 64 bytes |
-| `sides` | Needed | A number of alike sides, or a list of `{"min": 1, "max": 5}`, one for each side |
+| `mode` | None | A ready-made mode of Match Engine, such as `"eg-baseduel-4v4"`. It sets the name, the sides and an MMR; see below |
+| `name` | Needed, or the mode | 1 to 64 bytes |
+| `sides` | Needed without a mode | A number of alike sides, or a list of `{"min": 1, "max": 5}`, one for each side |
 | `players` | Needed with a number of sides | Players on each side: a number, or `{"min": 4, "max": 6}` if a match may start smaller |
 | `max_size_difference` | 0 | How much larger one side may be than another |
 | `balance_limit` | None | Largest gap between the side averages: `start` points, `points_per_sec` more for each second waited, never above `ceiling` |
@@ -42,14 +43,46 @@ A name the server does not know, or a value that cannot work, is refused with it
 | `patience_ms` | 120000 | After this wait, serving the longest-waiting group comes before a fuller match. `null` turns it off |
 | `ready_ms` | 15000 | Time to accept |
 | `start_ms` | 60000 | Time for the zone to start the match after everyone accepted |
-| `rating` | `"unrated"` | Or `"elo"`, or `{"fixed_step": 16}` |
+| `rating` | `"unrated"` | Or `"elo"`, or `{"fixed_step": 16}`, or an MMR: `{"mmr": "openskill"}`; see below |
 | `rating_list` | The name of the format | Formats that name the same list share their ratings |
 | `starting_rating` | 1500 | For players who are not in the list. Formats that share a list need the same |
 | `after_match` | `"leave"` | Or `"requeue"`: whole groups go back to the queue |
 
-The library's document on [forming matches](https://github.com/reclamation-labs/match-engine/blob/v0.1.0/docs/formation.md) explains sizes, limits and patience in detail.
+The library's document on [forming matches](https://github.com/reclamation-labs/match-engine/blob/v0.2.0/docs/formation.md) explains sizes, limits and patience in detail.
 
 If you rename a format or a list, its ratings stay in the data folder under the old name and come back when you use that name again.
+
+### MMR
+
+The shortest format there is:
+
+```json
+{ "mode": "eg-baseduel-4v4" }
+```
+
+| Modes | Sizes |
+| --- | --- |
+| `svs-…` | 1v1, 2v2, 3v3, 4v4, 5v5 |
+| `tw-warbird-…`, `tw-javelin-…` | 1v1, 2v2, 4v4, 5v5 |
+| `tw-basing-…` | 5v5, 8v8 |
+| `eg-baseduel-…` | 1v1, 2v2, 4v4, 5v5, 10v10 |
+| `eg-flags-…` | 5v5, 10v10 |
+| `pb-…` | 1v1, 2v2, 4v4, 5v5, 8v8, 16v16 |
+| `hockey-…` | 2v2, 4v4, 6v6, and `hockey-pickup` |
+| `ffa-8`, `ffa-16`, `koth-4x2` | Free-for-all, and four pairs |
+
+All other fields of a format work with a mode. For a format of your own, or other rules, `rating` is an object:
+
+| Name | If left out | Meaning |
+| --- | --- | --- |
+| `mmr` | Needed | `"elo"`, `"glicko"` or `"openskill"` |
+| `margin` | 0 | How much more a clear win counts. 0.5 is up to half as much again |
+| `teammates` | `false` | `true` compares teammates by what they did, if a result says it. Or `{"weight": 0.3, "points_for_double": 300}` |
+| `placement_matches` | 10 | Matches before a player is on the board |
+
+The [MMR guide](https://github.com/reclamation-labs/match-engine/blob/v0.2.0/docs/mmr.md) says what they do and how to choose.
+
+You can change from `"elo"` to an MMR at any time: players start with the rating they had, and the doubt of a newcomer. There is no way back to version 0.1 of the server after a match with an MMR.
 
 ## Penalties
 

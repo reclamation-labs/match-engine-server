@@ -15,14 +15,16 @@ use match_engine::engine::{
 use match_engine::format::RelaxingLimit;
 use match_engine::formation::{Decision, NoMatchReason, Player};
 use match_engine::ratings::Ranking;
+use match_engine::skill::{InvalidSkills, Mmr, Outcome, Seat, Skill};
+use match_engine::teams::even_teams;
 use serde_json::{Map, Value, json};
 
 use crate::conn::Conn;
 use crate::fields::is_id;
 use crate::inbox::{Arrived, CLOCK_START_MS, Inbox, Next};
-use crate::protocol::{Code, Refusal, Request, answer_line, to_line};
-use crate::settings::{FormatEntry, Settings};
-use crate::store::{Remembered, Settled, Store, StoreError};
+use crate::protocol::{Code, Details, Refusal, Request, answer_line, to_line};
+use crate::settings::{FormatEntry, MmrEntry, Settings};
+use crate::store::{Change, Remembered, Settled, Store, StoreError, unix_seconds};
 use crate::view::{self, fields};
 
 /// Ended matches the engine keeps with all details. More matches than this
@@ -110,6 +112,8 @@ pub struct Core {
     look_again_ms: Option<u64>,
     events_since_tidying: u32,
     failure: Option<StoreError>,
+    /// The match with an MMR that was counted last, until its event is sent.
+    last_mmr: Option<(u64, Vec<Vec<Change>>)>,
 }
 
 impl Core {
@@ -144,6 +148,7 @@ impl Core {
             look_again_ms: None,
             events_since_tidying: 0,
             failure: None,
+            last_mmr: None,
         };
         core.publish();
         Ok(core)
@@ -304,7 +309,17 @@ impl Core {
                 }
                 _ => {}
             }
-            let line: Arc<str> = to_line(view::event(&self.engine, event, was_played)).into();
+            let line: Arc<str> = {
+                let mmr = match (&event.kind, &self.last_mmr) {
+                    (EventKind::MatchEnded { number, .. }, Some((last, changes)))
+                        if number == last =>
+                    {
+                        Some(changes.as_slice())
+                    }
+                    _ => None,
+                };
+                to_line(view::event(&self.engine, event, was_played, mmr)).into()
+            };
             self.subscribers.retain(|conn| conn.send(line.clone()));
             self.events.add(line, self.settings.limits.keep_events);
             self.events_since_tidying += 1;
@@ -397,7 +412,11 @@ impl Core {
                 let is_new = self.engine.report_left_early(capability, &player)?;
                 Ok(fields! { "player": player, "recorded_now": is_new })
             }
-            Request::Result { reference, ranks } => self.result(&reference, &ranks),
+            Request::Result {
+                reference,
+                ranks,
+                details,
+            } => self.result(&reference, &ranks, &details),
             Request::Cancel { reference } => {
                 self.engine.cancel(&reference)?;
                 Ok(fields! { "match": view::reference(&reference), "state": "ended" })
@@ -422,6 +441,16 @@ impl Core {
                 if !is_id(&player) {
                     return Err(EngineError::InvalidId.into());
                 }
+                if let Some(mmr) = &entry.mmr {
+                    let skill = self.skill(entry, &player, unix_seconds());
+                    let mut answer = view::skill(&player, &skill);
+                    answer.extend(fields! {
+                        "rating_list": entry.rating_list,
+                        "placed": skill.matches >= mmr.placement_matches,
+                        "stored": self.store.held(&entry.rating_list, &player).is_some(),
+                    });
+                    return Ok(answer);
+                }
                 let stored = self.store.rating(&entry.rating_list, &player);
                 Ok(fields! {
                     "player": player,
@@ -431,7 +460,16 @@ impl Core {
                 })
             }
             Request::Top { format, count } => {
-                let list = &self.format(&format)?.rating_list;
+                let entry = self.format(&format)?;
+                let list = &entry.rating_list;
+                if let Some(mmr) = &entry.mmr {
+                    let board = self.store.board(list, mmr.placement_matches, count);
+                    let players: Vec<Fields> = board
+                        .iter()
+                        .map(|(player, held)| view::skill(player, &held.skill))
+                        .collect();
+                    return Ok(fields! { "rating_list": list, "players": players });
+                }
                 let players: Vec<Value> = self
                     .store
                     .top(list, count)
@@ -439,6 +477,35 @@ impl Core {
                     .map(|(player, rating)| json!({ "player": player, "rating": rating }))
                     .collect();
                 Ok(fields! { "rating_list": list, "players": players })
+            }
+            Request::Chance { format, sides } => {
+                let (entry, mmr) = self.mmr(&format)?;
+                once(sides.iter().flatten())?;
+                let now = unix_seconds();
+                let mut seats: Vec<Vec<Seat>> = Vec::new();
+                for side in &sides {
+                    let one = |player: &String| self.skill(entry, player, now).into();
+                    seats.push(side.iter().map(one).collect());
+                }
+                let chances = mmr.rules.chances(&seats).map_err(bad_match)?;
+                Ok(fields! { "format": format, "chances": rounded(&chances) })
+            }
+            Request::Teams { format, players } => {
+                let (entry, mmr) = self.mmr(&format)?;
+                once(&players)?;
+                let now = unix_seconds();
+                let one = |player: &String| self.skill(entry, player, now);
+                let skills: Vec<Skill> = players.iter().map(one).collect();
+                let alone: Vec<usize> = (0..players.len()).collect();
+                let split = even_teams(&mmr.rules, &skills, &alone).map_err(bad_match)?;
+                let team = |team: &Vec<usize>| -> Vec<&String> {
+                    team.iter().map(|&at| &players[at]).collect()
+                };
+                Ok(fields! {
+                    "format": format,
+                    "sides": split.teams.iter().map(team).collect::<Vec<_>>(),
+                    "chances": rounded(&[split.chance, 1.0 - split.chance]),
+                })
             }
             Request::Refused(refusal) => Err(refusal),
             // Handled before.
@@ -451,6 +518,30 @@ impl Core {
             Refusal::new(Code::UnknownFormat, format!("there is no format {name}"))
                 .with("format", name)
         })
+    }
+
+    /// A format with an MMR.
+    fn mmr(&self, name: &str) -> Result<(&FormatEntry, &MmrEntry), Refusal> {
+        let entry = self.format(name)?;
+        let none = || Refusal::new(Code::NoMmr, format!("the format {name} has no MMR"));
+        Ok((entry, entry.mmr.as_ref().ok_or_else(none)?))
+    }
+
+    /// The skill of a player now. A plain rating from before the format had an
+    /// MMR is where the player starts, with the doubt of a newcomer.
+    fn skill(&self, entry: &FormatEntry, player: &str, now_s: u64) -> Skill {
+        let Some(mmr) = &entry.mmr else {
+            return Mmr::elo().newcomer();
+        };
+        if let Some(held) = self.store.held(&entry.rating_list, player) {
+            let days = now_s.saturating_sub(held.at_s) as f64 / 86_400.0;
+            return mmr.rules.after_days_away(held.skill, days);
+        }
+        let mut skill = mmr.rules.newcomer();
+        if let Some(rating) = self.store.rating(&entry.rating_list, player) {
+            skill.rating = f64::from(rating);
+        }
+        skill
     }
 
     fn join(
@@ -477,9 +568,11 @@ impl Core {
         let players: Vec<Player> = players
             .into_iter()
             .map(|(player, given)| {
-                let rating = given
-                    .or_else(|| self.store.rating(&first.rating_list, &player))
-                    .unwrap_or(first.starting_rating);
+                let now = unix_seconds();
+                let mmr = || Some(self.skill(first, &player, now).matchmaking());
+                let stored = || self.store.rating(&first.rating_list, &player);
+                let known = || if first.mmr.is_some() { mmr() } else { stored() };
+                let rating = given.or_else(known).unwrap_or(first.starting_rating);
                 Player::new(&player, rating)
             })
             .collect();
@@ -544,7 +637,12 @@ impl Core {
 
     // --- Results ---
 
-    fn result(&mut self, reference: &MatchRef, ranks: &[u32]) -> Result<Fields, Refusal> {
+    fn result(
+        &mut self,
+        reference: &MatchRef,
+        ranks: &[u32],
+        details: &Details,
+    ) -> Result<Fields, Refusal> {
         if let Some(settled) = self.recorded(reference) {
             return same_result(&settled, ranks);
         }
@@ -558,12 +656,29 @@ impl Core {
         }
         let state = record.state;
         let ranking = ranking(ranks)?;
+        let now_s = unix_seconds();
+        // Before anything changes, because the details may be wrong.
+        let changes = self.mmr_changes(record, &ranking, details, now_s)?;
         let capability = self
             .capabilities
             .get(&reference.number)
             .ok_or(EngineError::WrongState { state })?;
         self.engine.report_result(capability, &ranking)?;
-        let settled = self.settled(self.engine.match_record(reference)?, ranking);
+        let mut settled = self.settled(self.engine.match_record(reference)?, ranking);
+        settled.at_s = now_s;
+        if let Some(changes) = changes {
+            // Whoever is back in the queue waits with the new rating.
+            for change in changes.iter().flatten() {
+                if !self.waits_in(settled.list.as_deref(), &change.player) {
+                    continue;
+                }
+                if let Err(error) = self.engine.update_rating(&change.player, change.after) {
+                    crate::log(&format!("a waiting player kept the old rating: {error}"));
+                }
+            }
+            settled.ratings.clone_from(&changes);
+            self.last_mmr = Some((reference.number, changes));
+        }
         let answer = result_answer(&settled, "counted");
         if let Err(error) = self.store.settle(settled) {
             self.failure = Some(error);
@@ -574,6 +689,91 @@ impl Core {
             ));
         }
         Ok(answer)
+    }
+
+    /// Whether a player waits for formats of this list. A substitute may wait
+    /// for others, where this rating means nothing.
+    fn waits_in(&self, list: Option<&str>, player: &str) -> bool {
+        let entry = self
+            .engine
+            .queue()
+            .find(|e| e.group.members().iter().any(|m| m.id == player));
+        let format = entry.and_then(|e| self.settings.format(e.formats.first()?));
+        format.is_some_and(|f| Some(f.rating_list.as_str()) == list)
+    }
+
+    /// What a result does in a format with an MMR.
+    fn mmr_changes(
+        &self,
+        record: &MatchRecord,
+        ranking: &Ranking,
+        details: &Details,
+        now_s: u64,
+    ) -> Result<Option<Vec<Vec<Change>>>, Refusal> {
+        let entry = self.format(&record.found.format)?;
+        let Some(mmr) = &entry.mmr else {
+            return Ok(None);
+        };
+        let wrong = |at: usize, text: &str| {
+            Err(Refusal::new(
+                Code::BadMessage,
+                format!("pilots[{at}].{text}"),
+            ))
+        };
+        let mut names: Vec<Vec<String>> = Vec::new();
+        let mut seats: Vec<Vec<Seat>> = Vec::new();
+        for side in &record.found.sides {
+            let one = |player: &String| Seat::from(self.skill(entry, player, now_s));
+            seats.push(side.players.iter().map(one).collect());
+            names.push(side.players.clone());
+        }
+        let mut seen = BTreeSet::new();
+        for (at, pilot) in details.pilots.iter().enumerate() {
+            if !seen.insert(&pilot.player) {
+                return wrong(at, "player: is there twice");
+            }
+            let found = names
+                .iter()
+                .enumerate()
+                .find_map(|(side, all)| Some((side, all.iter().position(|p| *p == pilot.player)?)));
+            let (side, seat) = match (found, pilot.side) {
+                (Some((side, _)), Some(given)) if side + 1 != given => {
+                    return wrong(at, "side: is not the side this player was on");
+                }
+                (Some(found), _) => found,
+                (None, None) => {
+                    return wrong(at, "side: is missing, and the player was not in the match");
+                }
+                (None, Some(given)) if given > names.len() || !is_id(&pilot.player) => {
+                    return wrong(at, "side: or the name of the player is not possible");
+                }
+                (None, Some(given)) => {
+                    names[given - 1].push(pilot.player.clone());
+                    seats[given - 1].push(self.skill(entry, &pilot.player, now_s).into());
+                    (given - 1, seats[given - 1].len() - 1)
+                }
+            };
+            seats[side][seat].share = pilot.share;
+            seats[side][seat].performance = pilot.performance;
+        }
+        let outcome = Outcome::new(ranking.clone())
+            .with_margin(details.margin.unwrap_or(0.0))
+            .with_stake(details.stake.unwrap_or(1.0));
+        let after = mmr.rules.rate(&seats, &outcome).map_err(bad_match)?;
+        let change = |((player, seat), after): ((&String, &Seat), &Skill)| Change {
+            player: player.clone(),
+            before: seat.skill.matchmaking(),
+            after: after.matchmaking(),
+            skill: Some((seat.skill, *after)),
+        };
+        let sides = names.iter().zip(&seats).zip(&after);
+        Ok(Some(
+            sides
+                .map(|((names, seats), after)| {
+                    names.iter().zip(seats).zip(after).map(change).collect()
+                })
+                .collect(),
+        ))
     }
 
     fn settled(&self, record: &MatchRecord, ranking: Ranking) -> Settled {
@@ -589,6 +789,7 @@ impl Core {
             ranking,
             list,
             ratings: view::changes(record),
+            at_s: 0,
         }
     }
 
@@ -670,6 +871,28 @@ fn match_state(reference: &MatchRef, state: &MatchState) -> Fields {
         answer.insert("start_before_ms".to_string(), json!(until_ms));
     }
     answer
+}
+
+fn bad_match(error: InvalidSkills) -> Refusal {
+    Refusal::new(Code::BadMessage, error)
+}
+
+/// Every name is possible and there once.
+fn once<'a>(names: impl IntoIterator<Item = &'a String>) -> Result<(), Refusal> {
+    let mut seen = BTreeSet::new();
+    match names.into_iter().find(|n| !is_id(n) || !seen.insert(*n)) {
+        None => Ok(()),
+        Some(name) => Err(Refusal::new(
+            Code::BadMessage,
+            "a player is there twice, or the name is not possible",
+        )
+        .with("player", name.as_str())),
+    }
+}
+
+/// Four digits are enough for a chance.
+fn rounded(chances: &[f64]) -> Vec<f64> {
+    chances.iter().map(|c| (c * 1e4).round() / 1e4).collect()
 }
 
 fn ranking(ranks: &[u32]) -> Result<Ranking, Refusal> {

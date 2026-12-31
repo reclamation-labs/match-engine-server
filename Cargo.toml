@@ -11,9 +11,10 @@ repository = "https://github.com/reclamation-labs/match-engine-server"
 readme = "README.md"
 
 [dependencies]
-match-engine = { git = "https://github.com/reclamation-labs/match-engine", tag = "v0.1.0" }
+match-engine = { git = "https://github.com/reclamation-labs/match-engine", tag = "v0.2.0" }
 # The connection, the settings and the journal are all JSON.
-serde_json = "1"
+# Without this, a rating may lose its last digit when it is read again.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 # The standard library cannot catch Ctrl+C or the stop signal without unsafe
 # code. "termination" adds the usual stop signal on Linux.
 ctrlc = { version = "3", features = ["termination"] }

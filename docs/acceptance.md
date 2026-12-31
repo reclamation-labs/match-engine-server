@@ -22,10 +22,11 @@ cargo test --locked --test example_clients -- --ignored
 | Requirements | File | What is checked |
 | --- | --- | --- |
 | S1, S3, S4, C3, M6 | `tests/command_line.rs` | The real program: its options, its refusals, the stop signal, two servers in one folder |
-| S2, C3, C4, P5 | `tests/settings.rs` | The example file, 32 wrong settings and the name each is refused with, tokens |
+| S2, C3, C4, P5, P7 | `tests/settings.rs` | Both example files, every mode, 32 wrong settings and nine wrong MMRs with the name each is refused with, tokens |
 | C1, C5 | `tests/protocol_document.rs` | Every example in protocol.md and in the README, byte by byte, and that every code is documented |
 | C2, C4 to C8, S4 | `tests/connection.rs` | Limits at the limit and one past it, order, slow and silent clients, lost connections, requests sent just before a stop |
 | P1 to P6, V1 to V3, T1 to T3 | `tests/requests.rs` | Each request, matches that end before their start, ties, shared ratings, events after a reconnect, the last millisecond before a deadline |
+| P7, P8 | `tests/mmr.rs` | Skills against the library called directly, also after a restart; substitutes, wrong details, a change from plain ratings, placement, chances and teams |
 | M1 to M7 | `tests/memory.rs` | A whole server: restarts, a full disk, a changed digit, an old file that another program holds |
 | M1, M3 to M5, S3, P4 | `src/store/tests.rs` | See below |
 | T1 to T4, V2, S4 | `src/core/tests.rs` | When the server searches, when it sleeps, answers that are handled late, connections taking turns, working off the line at a stop |

@@ -2,7 +2,7 @@
 
 **RECLAMATION LABS / COMPETITION INFRASTRUCTURE**
 
-A small program that runs matchmaking beside a game zone. Your server, bot or website connects to it over TCP and sends one JSON object per line, in whatever language it is written. The rules are those of [Match Engine](https://github.com/reclamation-labs/match-engine): who plays whom, ready checks, penalties, results that count once, and ratings. This program adds a clock, a connection, and a memory that survives a restart.
+A small program that runs matchmaking beside a game zone. Your server, bot or website connects to it over TCP and sends one JSON object per line, in whatever language it is written. The rules are those of [Match Engine](https://github.com/reclamation-labs/match-engine): who plays whom, ready checks, penalties, results that count once, ratings and MMR. This program adds a clock, a connection, and a memory that survives a restart.
 
 **Status:** 0.1.0, a developer preview. The messages may change before 1.0. It has been tested with invented players only, never with a real zone.
 
@@ -67,6 +67,16 @@ You can send the messages yourself, for example with `nc 127.0.0.1 7411`. Have t
 
 [The connection](docs/protocol.md) describes every message, with a whole duel from joining to the new ratings.
 
+## MMR
+
+Name a mode in the settings, and it has fair matches, ranks by proof and a board:
+
+```json
+"formats": [{ "mode": "eg-baseduel-4v4" }, { "mode": "tw-javelin-5v5" }, { "mode": "svs-1v1" }]
+```
+
+There are 35 modes for SVS, Trench Wars, Extreme Games, Powerball, Hockey and free-for-all, or describe your own with Elo, Glicko or OpenSkill. A result can say how clear it was, who came in late and what each pilot did. `chance` tells who would win, and `teams` makes two even teams out of whoever is there. See [the settings](docs/settings.md#mmr) and [the messages](docs/protocol.md#with-an-mmr).
+
 ## What your program does
 
 1. Say `hello`, then `subscribe`.
@@ -124,7 +134,7 @@ A file that was cut exactly between two records looks whole. Nothing can notice 
 - One engine: 16 formats, 1,024 groups in the queue and in matches together. Every place can host every format.
 - One `join` can name several formats only if they share a rating list.
 - Ratings of players who never come back stay forever. 100,000 of them need a few megabytes.
-- The ratings are simple baselines, not calibrated for any game.
+- The ratings and the MMR are not calibrated for any game.
 - No game server integration is included, and compatibility with any server is not claimed.
 - The tests run on Windows and on Ubuntu Linux. Other systems are not tested.
 - Rust 1.100.0 is the only version that is tested.

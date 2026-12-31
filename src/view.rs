@@ -7,6 +7,7 @@ use match_engine::engine::{
     EndReason, Engine, Event, EventKind, MatchRecord, MatchRef, MatchState, Place,
 };
 use match_engine::formation::{Entry, Player};
+use match_engine::skill::{Skill, System};
 use serde_json::{Map, Value, json};
 
 use crate::settings::FormatEntry;
@@ -142,12 +143,34 @@ pub fn record(record: &MatchRecord) -> Map<String, Value> {
 pub fn rating_changes(ratings: &[Vec<Change>]) -> Value {
     ratings
         .iter()
-        .map(|side| -> Value {
-            side.iter()
-                .map(|c| json!({ "player": c.player, "before": c.before, "after": c.after }))
-                .collect()
-        })
+        .map(|side| -> Value { side.iter().map(rating_change).collect() })
         .collect()
+}
+
+fn rating_change(change: &Change) -> Value {
+    let mut map = fields! {
+        "player": change.player, "before": change.before, "after": change.after
+    };
+    if let Some((before, after)) = &change.skill {
+        map.extend(fields! {
+            "uncertainty_before": before.uncertainty.round() as i64,
+            "uncertainty_after": after.uncertainty.round() as i64,
+            "proven": after.proven(),
+            "matches": after.matches,
+        });
+    }
+    Value::Object(map)
+}
+
+/// A skill in an answer.
+pub fn skill(player: &str, skill: &Skill) -> Map<String, Value> {
+    fields! {
+        "player": player,
+        "rating": skill.matchmaking(),
+        "uncertainty": skill.uncertainty.round() as i64,
+        "proven": skill.proven(),
+        "matches": skill.matches,
+    }
 }
 
 /// The rating changes of a match, in the form in which they are stored.
@@ -160,6 +183,7 @@ pub fn changes(record: &MatchRecord) -> Vec<Vec<Change>> {
                     player: c.player.clone(),
                     before: c.before,
                     after: c.after,
+                    skill: None,
                 })
                 .collect()
         })
@@ -190,13 +214,25 @@ pub fn format(entry: &FormatEntry) -> Value {
         "rated": entry.is_rated(),
         "rating_list": entry.rating_list,
         "starting_rating": entry.starting_rating,
+        "mmr": entry.mmr.map(|mmr| match mmr.rules.system {
+            System::Elo(_) => "elo",
+            System::Glicko(_) => "glicko",
+            System::OpenSkill(_) => "openskill",
+            System::Custom { .. } => "custom",
+        }),
     })
 }
 
 /// An event. The engine must be in the state right after the call that caused
 /// it, so that the match in the event is as the event left it. `was_played`
 /// says whether a match that ended had been started.
-pub fn event(engine: &Engine, event: &Event, was_played: bool) -> Map<String, Value> {
+/// `mmr` has the changes of a match with an MMR, which the engine does not know.
+pub fn event(
+    engine: &Engine,
+    event: &Event,
+    was_played: bool,
+    mmr: Option<&[Vec<Change>]>,
+) -> Map<String, Value> {
     let named = |number: u64| json!(reference(&engine.reference(number)));
     let whole = |number: u64| match engine.match_record(&engine.reference(number)) {
         Ok(found) => record(found),
@@ -244,6 +280,9 @@ pub fn event(engine: &Engine, event: &Event, was_played: bool) -> Map<String, Va
         EventKind::MatchEnded { number, .. } => {
             let mut map = whole(*number);
             map.insert("clear_needed".to_string(), json!(was_played));
+            if let Some(changes) = mmr {
+                map.insert("ratings".to_string(), rating_changes(changes));
+            }
             ("match_ended", map)
         }
         EventKind::Requeued { number, group } => (

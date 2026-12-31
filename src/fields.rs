@@ -134,6 +134,14 @@ pub fn rating(value: &Value, name: &str) -> Result<i32, Problem> {
         .ok_or_else(|| Problem::new(name, "must be a whole number that fits in 32 bits"))
 }
 
+/// A number that may have a fraction.
+pub fn decimal(value: &Value, name: &str, min: f64, max: f64) -> Result<f64, Problem> {
+    value
+        .as_f64()
+        .filter(|n| (min..=max).contains(n))
+        .ok_or_else(|| Problem::new(name, format!("must be a number from {min} to {max}")))
+}
+
 pub fn flag(value: &Value, name: &str) -> Result<bool, Problem> {
     value
         .as_bool()

@@ -66,8 +66,8 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "match-engine"
-version = "0.1.0"
-source = "git+https://github.com/reclamation-labs/match-engine?tag=v0.1.0#061bfc2ff35ccd7bfb1998de0475cef91e904245"
+version = "0.2.0"
+source = "git+https://github.com/reclamation-labs/match-engine?tag=v0.2.0#61114a4ab0d327d68f27808ff7bdc77b734316ec"
 
 [[package]]
 name = "match-engine-server"

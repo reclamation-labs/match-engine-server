@@ -107,6 +107,14 @@ The number also says which runs are older than the oldest result that is still r
 
 The random bits, here and in the id of a folder, come from the standard library: it seeds its hash maps from the random source of the system. That is enough to tell runs and folders apart. It is not a secret, and nothing depends on nobody guessing it.
 
+## The MMR
+
+The engine of the library rates with one whole number. An MMR needs the uncertainty too, and a result can say more than the ranks. So for a format with an MMR the engine keeps no ratings: it gets the rounded rating to form matches with, and the server calls the library's `skill` module with the result. The rules stay in the library.
+
+The details of a result are checked and the new skills worked out before the engine hears of the result, so a wrong detail changes nothing and the result can be sent again. The skills before and after are in the journal, not the details. A start reads them back exactly as they were and never works them out again, so an update of the library cannot change the past.
+
+In the journal a skill is a list where a plain rating is a number, and a snapshot with skills has version 2. Version 0.1 therefore refuses such a folder. Otherwise it would read the ratings and lose the uncertainty without a word.
+
 ## Where the library sets limits
 
 - **One rating for each waiting player.** The library cannot hold a different rating for each format somebody waits for. So the formats of one `join` must share a rating list, and other joins are refused. Working the ratings out again here would be a second set of rules.

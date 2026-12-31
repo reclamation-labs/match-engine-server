@@ -194,7 +194,7 @@ What can be refused:
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
 < {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
 > {"do":"formats"}
-< {"formats":[{"format":"duel","max_size_difference":0,"rated":true,"rating_list":"duel","ready_ms":15000,"sides":[{"max":1,"min":1},{"max":1,"min":1}],"start_ms":60000,"starting_rating":1500},{"format":"4v4","max_size_difference":0,"rated":true,"rating_list":"4v4","ready_ms":20000,"sides":[{"max":4,"min":4},{"max":4,"min":4}],"start_ms":60000,"starting_rating":1500},{"format":"hockey","max_size_difference":0,"rated":true,"rating_list":"hockey","ready_ms":15000,"sides":[{"max":6,"min":4},{"max":6,"min":4}],"start_ms":60000,"starting_rating":1500}],"ok":true}
+< {"formats":[{"format":"duel","max_size_difference":0,"mmr":null,"rated":true,"rating_list":"duel","ready_ms":15000,"sides":[{"max":1,"min":1},{"max":1,"min":1}],"start_ms":60000,"starting_rating":1500},{"format":"4v4","max_size_difference":0,"mmr":null,"rated":true,"rating_list":"4v4","ready_ms":20000,"sides":[{"max":4,"min":4},{"max":4,"min":4}],"start_ms":60000,"starting_rating":1500},{"format":"hockey","max_size_difference":0,"mmr":null,"rated":true,"rating_list":"hockey","ready_ms":15000,"sides":[{"max":6,"min":4},{"max":6,"min":4}],"start_ms":60000,"starting_rating":1500}],"ok":true}
 > {"do":"matches"}
 < {"matches":[],"next_event":4,"ok":true,"to_clear":[]}
 ```
@@ -317,6 +317,58 @@ Every client may report on every match; the server does not care which one start
 
 A rating is stored when a rated match with that player is counted. Formats with the same `rating_list` share their ratings.
 
+### With an MMR
+
+Formats with a [`mode` or an `mmr`](settings.md#mmr) know more about each player, and a result may say more. All of it is optional:
+
+| Field of `result` | Meaning |
+| --- | --- |
+| `margin` | How clearly it was won, from 0 for the closest result to 1 for a rout. For a score, the difference divided by the higher number: 5 to 2 is 0.6 |
+| `stake` | How much the match counts, from 0 to 1. 0 moves nothing, for matches against bots |
+| `pilots` | A list with one object for each player there is something to say about |
+
+| Field of a pilot | Meaning |
+| --- | --- |
+| `player` | Needed |
+| `performance` | What they did, in any number that is twice as high for twice as much. Compared with their teammates only |
+| `share` | The part of the match they played, above 0 and up to 1 |
+| `side` | From 1. Needed for somebody who came in and was not in the match before |
+
+Other formats ignore these fields. `rating` and `top` answer with `rating`, `uncertainty`, `proven` and `matches`. `proven` is the rating less twice the uncertainty, and orders the board. `top` has only players who finished their placement matches, and `rating` says so in `placed`.
+
+| Request | Fields | Answer |
+| --- | --- | --- |
+| `chance` | `format`, `sides` with a list of players for each | The chance of each side to win, if they played now |
+| `teams` | `format`, `players`, 2 to 64 | The two most even teams, and their chances |
+
+With [examples/settings-mmr.json](../examples/settings-mmr.json):
+
+```session mmr
+> {"do":"hello","protocol":1,"token":"change-me-0123456789"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+> {"do":"join","player":"pilot-a","formats":["svs-1v1"]}
+< {"group":"pilot-a","ok":true,"players":[{"player":"pilot-a","rating":1500}]}
+> {"do":"join","player":"pilot-b","formats":["svs-1v1"]}
+< {"group":"pilot-b","ok":true,"players":[{"player":"pilot-b","rating":1500}]}
+(the match is formed)
+> {"do":"answer","match":"r1-0123456789abcdef/1","player":"pilot-a","answer":"accept"}
+< {"match":"r1-0123456789abcdef/1","ok":true,"state":"ready_check"}
+> {"do":"answer","match":"r1-0123456789abcdef/1","player":"pilot-b","answer":"accept"}
+< {"match":"r1-0123456789abcdef/1","ok":true,"start_before_ms":3660000,"state":"ready"}
+> {"do":"start","match":"r1-0123456789abcdef/1"}
+< {"match":"r1-0123456789abcdef/1","ok":true,"state":"active"}
+> {"do":"result","match":"r1-0123456789abcdef/1","ranks":[1,2],"margin":0.6}
+< {"match":"r1-0123456789abcdef/1","ok":true,"ratings":[[{"after":1675,"before":1500,"matches":1,"player":"pilot-a","proven":1167,"uncertainty_after":254,"uncertainty_before":300}],[{"after":1325,"before":1500,"matches":1,"player":"pilot-b","proven":816,"uncertainty_after":254,"uncertainty_before":300}]],"result":"counted"}
+> {"do":"rating","player":"pilot-a","format":"svs-1v1"}
+< {"matches":1,"ok":true,"placed":false,"player":"pilot-a","proven":1167,"rating":1675,"rating_list":"svs-1v1","stored":true,"uncertainty":254}
+> {"do":"chance","format":"svs-1v1","sides":[["pilot-a"],["pilot-b"]]}
+< {"chances":[0.7908,0.2092],"format":"svs-1v1","ok":true}
+> {"do":"teams","format":"eg-baseduel-4v4","players":["pilot-a","pilot-b","pilot-c","pilot-d"]}
+< {"chances":[0.5,0.5],"format":"eg-baseduel-4v4","ok":true,"sides":[["pilot-a","pilot-b"],["pilot-c","pilot-d"]]}
+> {"do":"chance","format":"plain","sides":[["pilot-a"],["pilot-b"]]}
+< {"error":{"code":"no_mmr","text":"the format plain has no MMR"},"ok":false}
+```
+
 ## Events
 
 `subscribe` without more begins with the next event. A connection can subscribe once.
@@ -385,7 +437,7 @@ A match, in these events and in `matches`, has:
 | `ended_ms`, `reason` | `ended` |
 | `ranks`, `ratings` | `ended` and `settled`. The ranks are made simple: `[7,3]` becomes `[2,1]`. For an unrated format, `before` and `after` are equal |
 
-A few events never happen in this version but have a name: `rating_updated` and `rating_model_registered`.
+`rating_updated` has a `player` and the new `rating`. It comes after a result with an MMR, for players who are back in the queue. `rating_model_registered` never happens in this version.
 
 ## After a restart
 
@@ -536,6 +588,7 @@ A client over the limit of connections gets one line and is disconnected:
 | `in_match` | The player is in a match | `player`, `match` |
 | `invalid_id` | A name is empty, too long or has a control character | |
 | `no_format` | The join names no format | |
+| `no_mmr` | The format has no MMR | |
 | `no_players` | The group is empty | |
 | `not_queued` | The player is not in the queue | `player` |
 | `queue_full` | The queue and the matches have 1,024 groups together | |
