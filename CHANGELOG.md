@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 (2026-12-31)
+
+- Formats with an MMR: `"mode"` for 35 ready-made SubSpace modes, or `"rating": {"mmr": ...}` with Elo, Glicko or OpenSkill.
+- `result` takes `margin`, `stake` and `pilots`, for clear wins, casual matches, substitutes and what each pilot did.
+- `rating` and `top` know the uncertainty, what a player has proven, and placement matches.
+- New requests `chance` and `teams`.
+- `formats` says which `mmr` a format has.
+- Settings, messages and data folders of 0.1 work as before. A folder with MMR matches cannot go back to 0.1.
+
 ## 0.1.0 (2026-12-30)
 
 First developer preview.

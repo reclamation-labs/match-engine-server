@@ -65,7 +65,7 @@ fn c2_nothing_is_answered_before_hello() {
     let mut client = Client::connect(server.address);
     let answer = client.ask(hello());
     assert_eq!(answer["run"], json!(server.run));
-    assert_eq!(answer["server"], json!("0.1.0"));
+    assert_eq!(answer["server"], json!("0.2.0"));
 }
 
 #[test]

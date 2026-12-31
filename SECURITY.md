@@ -2,7 +2,7 @@
 
 ## Supported scope
 
-Version 0.1.0 is a developer preview. No stable supported version or security response SLA is established.
+Version 0.2.0 is a developer preview. No stable supported version or security response SLA is established.
 
 What the server does:
 

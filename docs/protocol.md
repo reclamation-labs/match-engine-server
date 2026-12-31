@@ -20,7 +20,7 @@ The examples use [examples/settings.json](../examples/settings.json). In them th
 
 ```session
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 > {"do":"ping","id":"first"}
 < {"id":"first","now_ms":3600000,"ok":true}
 (1500 ms pass)
@@ -63,7 +63,7 @@ A client that sends nothing for five minutes is told so and disconnected, a subs
 
 ```session {"idle_ms":100}
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 < {"error":{"code":"idle_timeout","text":"nothing came for so long; send ping to stay connected"},"ok":false}
 ```
 
@@ -81,7 +81,7 @@ A match is named by one string, such as `r1-0123456789abcdef/1`. Send it back as
 
 ```session
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 > {"do":"subscribe"}
 < {"next_event":4,"ok":true,"run":"r1-0123456789abcdef"}
 > {"do":"join","player":"pilot-a","formats":["duel"]}
@@ -133,7 +133,7 @@ The events that a request causes come before its answer. Matches are formed by t
 
 ```session
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 > {"do":"join","group":"group:wing","players":[{"player":"pilot-a"},{"player":"pilot-b","rating":1620}],"formats":["4v4"]}
 < {"group":"group:wing","ok":true,"players":[{"player":"pilot-a","rating":1500},{"player":"pilot-b","rating":1620}]}
 > {"do":"queue"}
@@ -153,7 +153,7 @@ What can be refused:
 
 ```session
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 > {"do":"join","player":"pilot-a","formats":["4v4"]}
 < {"group":"pilot-a","ok":true,"players":[{"player":"pilot-a","rating":1500}]}
 > {"do":"join","player":"pilot-a","formats":["4v4"]}
@@ -192,7 +192,7 @@ What can be refused:
 
 ```session
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 > {"do":"formats"}
 < {"formats":[{"format":"duel","max_size_difference":0,"mmr":null,"rated":true,"rating_list":"duel","ready_ms":15000,"sides":[{"max":1,"min":1},{"max":1,"min":1}],"start_ms":60000,"starting_rating":1500},{"format":"4v4","max_size_difference":0,"mmr":null,"rated":true,"rating_list":"4v4","ready_ms":20000,"sides":[{"max":4,"min":4},{"max":4,"min":4}],"start_ms":60000,"starting_rating":1500},{"format":"hockey","max_size_difference":0,"mmr":null,"rated":true,"rating_list":"hockey","ready_ms":15000,"sides":[{"max":6,"min":4},{"max":6,"min":4}],"start_ms":60000,"starting_rating":1500}],"ok":true}
 > {"do":"matches"}
@@ -216,7 +216,7 @@ When everyone has accepted, the match is `ready` and must be started before `sta
 
 ```session
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 > {"do":"subscribe"}
 < {"next_event":4,"ok":true,"run":"r1-0123456789abcdef"}
 > {"do":"join","player":"pilot-a","formats":["duel"]}
@@ -270,7 +270,7 @@ When everyone has accepted, the match is `ready` and must be started before `sta
 
 ```session
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 > {"do":"join","player":"pilot-a","formats":["duel"]}
 < {"group":"pilot-a","ok":true,"players":[{"player":"pilot-a","rating":1500}]}
 > {"do":"join","player":"pilot-b","formats":["duel"]}
@@ -345,7 +345,7 @@ With [examples/settings-mmr.json](../examples/settings-mmr.json):
 
 ```session mmr
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 > {"do":"join","player":"pilot-a","formats":["svs-1v1"]}
 < {"group":"pilot-a","ok":true,"players":[{"player":"pilot-a","rating":1500}]}
 > {"do":"join","player":"pilot-b","formats":["svs-1v1"]}
@@ -377,7 +377,7 @@ To go on after a lost connection, give the `run` and the number of the first eve
 
 ```session
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 > {"do":"subscribe"}
 < {"next_event":4,"ok":true,"run":"r1-0123456789abcdef"}
 > {"do":"subscribe"}
@@ -387,7 +387,7 @@ To go on after a lost connection, give the `run` and the number of the first eve
 < {"group":"pilot-a","ok":true,"players":[{"player":"pilot-a","rating":1500}]}
 (the client connects again)
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 > {"do":"subscribe","run":"r1-0123456789abcdef","from":4}
 < {"next_event":4,"ok":true,"run":"r1-0123456789abcdef"}
 < {"at_ms":3600000,"event":"joined","formats":["duel"],"group":"pilot-a","number":4,"players":[{"player":"pilot-a","rating":1500}],"waited_ms":0}
@@ -397,7 +397,7 @@ If that is not possible, the answer says why. `subscribe` again without `from`, 
 
 ```session {"keep_events":2}
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 > {"do":"subscribe","run":"r1-0123456789abcdef","from":1}
 < {"error":{"code":"events_gone","next_event":4,"oldest":2,"text":"these events are no longer kept"},"ok":false}
 > {"do":"subscribe","run":"r0-aaaaaaaaaaaaaaaa","from":3}
@@ -445,7 +445,7 @@ A result that was saved but not acknowledged is known to the next run. It answer
 
 ```session {"remember_results":1}
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 > {"do":"join","player":"pilot-a","formats":["duel"]}
 < {"group":"pilot-a","ok":true,"players":[{"player":"pilot-a","rating":1500}]}
 > {"do":"join","player":"pilot-b","formats":["duel"]}
@@ -468,7 +468,7 @@ A result that was saved but not acknowledged is known to the next run. It answer
 (the match is formed)
 (the server starts again)
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r2-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r2-0123456789abcdef","server":"0.2.0"}
 > {"do":"result","match":"r1-0123456789abcdef/1","ranks":[1,1]}
 < {"match":"r1-0123456789abcdef/1","ok":true,"ratings":[[{"after":1500,"before":1500,"player":"pilot-a"}],[{"after":1500,"before":1500,"player":"pilot-b"}]],"result":"already_counted"}
 > {"do":"result","match":"r1-0123456789abcdef/1","ranks":[1,2]}
@@ -483,7 +483,7 @@ The server remembers the newest results, 10,000 unless the settings say otherwis
 
 ```session {"remember_results":1}
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 > {"do":"join","player":"pilot-a","formats":["duel"]}
 < {"group":"pilot-a","ok":true,"players":[{"player":"pilot-a","rating":1500}]}
 > {"do":"join","player":"pilot-b","formats":["duel"]}
@@ -514,7 +514,7 @@ The server remembers the newest results, 10,000 unless the settings say otherwis
 < {"match":"r1-0123456789abcdef/2","ok":true,"ratings":[[{"after":1516,"before":1500,"player":"pilot-c"}],[{"after":1484,"before":1500,"player":"pilot-d"}]],"result":"counted"}
 (the server starts again)
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r2-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r2-0123456789abcdef","server":"0.2.0"}
 > {"do":"result","match":"r1-0123456789abcdef/1","ranks":[1,1]}
 < {"error":{"code":"match_too_old","text":"the match is so old that it is not known whether it was counted"},"ok":false}
 > {"do":"result","match":"r1-0123456789abcdef/2","ranks":[1,2]}
@@ -527,7 +527,7 @@ A broken line gets an error and the connection goes on.
 
 ```session
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 > what is this
 < {"error":{"code":"bad_json","text":"expected value at line 1 column 1"},"ok":false}
 > {"do":"dance","id":1}
@@ -554,7 +554,7 @@ A client over the limit of connections gets one line and is disconnected:
 
 ```session {"max_connections":1}
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 (another client connects)
 < {"error":{"code":"too_many_connections","text":"the server has as many connections as it allows"},"ok":false}
 ```

@@ -29,7 +29,7 @@ fn run(arguments: &[&str], token: Option<&str>) -> (Option<i32>, String, String)
 #[test]
 fn s1_version_and_help() {
     let (code, out, _) = run(&["--version"], None);
-    assert_eq!((code, out.trim()), (Some(0), "match-engine-server 0.1.0"));
+    assert_eq!((code, out.trim()), (Some(0), "match-engine-server 0.2.0"));
     let (code, out, _) = run(&["--help"], None);
     assert_eq!(code, Some(0));
     for word in ["--config", "--check", "--version", "--help"] {

@@ -4,7 +4,7 @@
 
 A small program that runs matchmaking beside a game zone. Your server, bot or website connects to it over TCP and sends one JSON object per line, in whatever language it is written. The rules are those of [Match Engine](https://github.com/reclamation-labs/match-engine): who plays whom, ready checks, penalties, results that count once, ratings and MMR. This program adds a clock, a connection, and a memory that survives a restart.
 
-**Status:** 0.1.0, a developer preview. The messages may change before 1.0. It has been tested with invented players only, never with a real zone.
+**Status:** 0.2.0, a developer preview. The messages may change before 1.0. It has been tested with invented players only, never with a real zone.
 
 ## Five-minute start
 
@@ -56,7 +56,7 @@ You can send the messages yourself, for example with `nc 127.0.0.1 7411`. Have t
 
 ```session
 > {"do":"hello","protocol":1,"token":"change-me-0123456789"}
-< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.1.0"}
+< {"now_ms":3600000,"ok":true,"protocol":1,"run":"r1-0123456789abcdef","server":"0.2.0"}
 > {"do":"join","player":"pilot-a","formats":["duel"]}
 < {"group":"pilot-a","ok":true,"players":[{"player":"pilot-a","rating":1500}]}
 > {"do":"player","player":"pilot-a"}
